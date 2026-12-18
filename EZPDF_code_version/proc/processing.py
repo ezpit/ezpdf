@@ -982,7 +982,7 @@ def cal_expSq(atom_indices, scattering_factors, expqiq, bkgqiq, qmin=0, qmax=25,
              <f>, <f^2>가 총 weight로 정규화되므로 그대로 사용됩니다.
 
     Steps (단계):
-    1. Load Data / 2. Interpolate / 3. Background Subtraction
+    1. Load Data / 2. Select original Q points / 3. Background Subtraction
     4. Form Factors (weighted) / 5. S(q) (PDFgetX3) / 6. Polynomial Correction
 
     Args:
@@ -1012,8 +1012,7 @@ def cal_expSq(atom_indices, scattering_factors, expqiq, bkgqiq, qmin=0, qmax=25,
     def _warn_once(message):
         warnings.warn(message, RuntimeWarning, stacklevel=2)
 
-    # qstep remains accepted for compatibility; the experimental Q grid
-    # follows the original span and point count, matching the reference GUI.
+    # qstep is accepted for compatibility. Input Q values set the sample grid.
     if isinstance(expqiq, str):
         data_exp = load_qiq_file(expqiq, min_cols=2, usecols=(0, 1))
         exp_q = data_exp[:, 0]
@@ -1117,29 +1116,20 @@ def cal_expSq(atom_indices, scattering_factors, expqiq, bkgqiq, qmin=0, qmax=25,
                 have_real_bkg = False
                 bkg_Iq = np.zeros_like(exp_Iq)
 
-    # q-grid: use the experimental data's own q grid, so the
-    # q resolution comes from the measurement and a user qstep can't oversample
-    # it. Resample to a uniform grid of the SAME number of points spanning the
-    # data's q range (removes minor non-uniformity, keeps the point count), then
-    # restrict to [qmin, qmax]. cal_expGr_fft derives its qstep from this grid.
-    # [KR] q 격자: 실험 데이터 자체의 q 격자를 그대로 사용한다. 따라서 q 분해능은
-    #      측정에서 정해지며, 사용자가 준 qstep으로 데이터를 과도하게 촘촘히
-    #      보간하지 않는다. 데이터의 q 범위에 걸쳐 점 개수는 그대로 유지하면서
-    #      균일한 간격으로 다시 배치하고(약간의 불균일만 없앰), [qmin, qmax]
-    #      구간으로 자른다. cal_expGr_fft는 이 격자에서 qstep을 가져간다.
-    xreg = np.linspace(exp_q[0], exp_q[-1], len(exp_q))
-    q_range = xreg[(xreg >= qmin) & (xreg <= qmax)]
-    if q_range.size < 2:
-        q_range = xreg
+    # Keep sample Q and I(Q) paired, including on nonuniform grids.
+    # 시료의 Q와 I(Q)는 같은 행을 선택하고 등간격으로 재보간하지 않습니다.
+    keep = (exp_q >= qmin) & (exp_q <= qmax)
+    if np.count_nonzero(keep) < 2:
+        keep[:] = True  # Preserve the original full-range fallback.
 
-    scaled_expIq = np.interp(q_range, exp_q, exp_Iq)
+    q_range = exp_q[keep]
+    scaled_expIq = exp_Iq[keep]
     if have_real_bkg:
         if bkg_use_own_q and bkg_q is not None:
-            # q-axes differ: interpolate the background from its own q-axis.
+            # Align only a background measured on a different grid.
             scaled_bkgIq = np.interp(q_range, bkg_q, bkg_Iq)
         else:
-            # Shared q-axis: interpolate from the sample q-axis.
-            scaled_bkgIq = np.interp(q_range, exp_q, bkg_Iq)
+            scaled_bkgIq = bkg_Iq[keep]
     else:
         scaled_bkgIq = np.zeros_like(q_range)
 
@@ -1281,12 +1271,28 @@ def cal_expSq(atom_indices, scattering_factors, expqiq, bkgqiq, qmin=0, qmax=25,
     # [EN] Normalize S(q) and calculate F(q)
     # [KR] S(q) 정규화 및 F(q) 계산
     norm_list_Sq = list_Sq - polynomial_for_sq  # [EN] Remove polynomial background / [KR] 다항식 배경 제거
-    list_Fq = q_range * (norm_list_Sq - 1.0)
+    list_Fq, _ = get_fq(norm_list_Sq, q=q_range)
 
     if return_Iq:
         return q_range, list_Iq, scaled_expIq, list_scaled_bkgIq, list_Sq, norm_list_Sq, list_Fq, mean_sq_fi, sq_mean_fi, polynomial_for_sq, normalized_intensity, normal_scattering_factor, normalization_scale
     else:
         return q_range, list_Iq, scaled_expIq, list_scaled_bkgIq, list_Sq, norm_list_Sq, list_Fq, mean_sq_fi, sq_mean_fi, polynomial_for_sq, normalized_intensity, normal_scattering_factor, normalization_scale
+
+
+def get_fq(Sq, qmin=None, qmax=None, *, q=None):
+    """Return (F, Q). Pass q=x for an existing Q axis, including saved .sq data."""
+    if q is None:
+        if qmin is None or qmax is None:
+            raise TypeError("Provide q or both qmin and qmax.")
+        return cal_fq(qmin, qmax, np.asarray(Sq, dtype=float))
+
+    if qmin is not None or qmax is not None:
+        raise TypeError("Supply either q or the qmin/qmax pair.")
+    q = np.asarray(q, dtype=float)
+    Sq = np.asarray(Sq, dtype=float)
+    if q.ndim != 1 or q.shape != Sq.shape:
+        raise ValueError("Q and S(Q) must be 1D arrays of equal length.")
+    return q * (Sq - 1.0), q
 
 
 def cal_fq(qmin, qmax, Sq, qstep=0.01):

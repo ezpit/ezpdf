@@ -481,6 +481,14 @@ class FilePanel(QWidget):
 
         folders = _dedup(folders)
         files   = _dedup(files)
+        # .proj 파일은 목록에 이름만 추가하지 않고 프로젝트로 연다 (여러 개면 첫 번째만).
+        # 프로젝트를 먼저 연 뒤, 함께 끌어다 놓은 다른 파일과 폴더를 그 뒤에 추가한다.
+        # Open a dropped .proj file as a project instead of listing its name (first one only).
+        # The project is opened first; other dropped files and folders are added afterwards.
+        proj_files = [f for f in files if f.lower().endswith('.proj')]
+        files = [f for f in files if not f.lower().endswith('.proj')]
+        if proj_files and self.main_window is not None and hasattr(self.main_window, 'open_project'):
+            self.main_window.open_project(proj_files[0])
 
         if self.main_window is not None and hasattr(self.main_window, 'populate_file_list'):
             for d in folders:

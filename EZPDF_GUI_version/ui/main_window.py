@@ -705,11 +705,18 @@ class PDFApp(QMainWindow):
 
         self.label.setText("New project.")
 
-    def open_project(self):
+    # def open_project(self):
+    # 경로를 직접 받을 수 있게 변경 (드래그 앤 드롭용). 경로가 없으면 기존처럼 파일 선택 창을 띄운다.
+    # Accepts an optional path (used by drag-and-drop); without one, the file dialog opens as before.
+    def open_project(self, file_path=None):
         # Open and load project file - 프로젝트 파일 열기 및 로드
         proj_filter = "EZPDF Project (*.proj);;All Files (*)"
         last_dir = self._settings.value("last_dir", "")
-        file_path, _ = QFileDialog.getOpenFileName(self, "Open Project", last_dir, proj_filter)
+        # file_path, _ = QFileDialog.getOpenFileName(self, "Open Project", last_dir, proj_filter)
+        # 메뉴(QAction.triggered)는 bool 값을 넘기므로, 문자열 경로일 때만 그대로 사용한다.
+        # The menu (QAction.triggered) passes a bool, so use the argument only when it is a path string.
+        if not isinstance(file_path, str) or not file_path:
+            file_path, _ = QFileDialog.getOpenFileName(self, "Open Project", last_dir, proj_filter)
 
         if not file_path:
             return

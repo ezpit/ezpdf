@@ -90,8 +90,20 @@ def get_expSq(exp_data, control_panel, multiple_graphs=False):
 
 
 # ... (이하 함수들은 기존과 동일하게 유지)
-def get_fq(Sq, qmin, qmax):
-    return cal_fq(qmin, qmax, Sq)
+def get_fq(Sq, qmin=None, qmax=None, *, q=None):
+    """Return (F, Q). Use the file's Q values when supplied."""
+    if q is None:
+        if qmin is None or qmax is None:
+            raise TypeError("Provide q or both qmin and qmax.")
+        return cal_fq(qmin, qmax, Sq)
+
+    if qmin is not None or qmax is not None:
+        raise TypeError("Supply either q or the qmin/qmax pair.")
+    q = np.asarray(q, dtype=float)
+    Sq = np.asarray(Sq, dtype=float)
+    if q.ndim != 1 or q.shape != Sq.shape:
+        raise ValueError("Q and S(Q) must be 1D arrays of equal length.")
+    return q * (Sq - 1.0), q
 
 
 def get_gr(q_range, Sq_or_Fq, control_panel, xyz_data=False, is_Fq=False, use_lorch=False):
